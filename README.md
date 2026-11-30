@@ -6,9 +6,9 @@
 
 [下载安装包](https://github.com/HANSHOJIN/FN-OPENCLAW/releases) · [问题反馈](https://github.com/HANSHOJIN/FN-OPENCLAW/issues) · [OpenClaw 上游](https://github.com/openclaw/openclaw)
 
-## `2026.11.12-1` 测试版
+## 当前正式版 `2026.11.12-1`
 
-本版默认使用 **OpenClaw 2026.11.12** 内核。
+本版默认使用 **OpenClaw 2026.11.12** 内核。[下载 2026.11.12-1 安装包](https://github.com/HANSHOJIN/FN-OPENCLAW/releases/tag/v2026.11.12-1)
 
 - **全新安装**：首次启动安装并初始化 **OpenClaw 2026.11.12**。
 - **从 `2026.11.10` 覆盖升级**：等运行中的任务结束后，在飞牛应用中心覆盖安装。打开应用后，框架会备份运行状态，切换内核并验收网关和会话库。两版数据库格式一致，免运行 `doctor --fix`。进度可在控制台查看，切换或验收失败时会恢复原版本。
@@ -35,7 +35,7 @@
 
 适用于 **x86_64** 架构飞牛设备，默认核心为 **OpenClaw 2026.11.12**。
 
-1. 获取 `OpenClaw-fnOS-2026.11.12-1-x86_64.fpk` 测试包。
+1. 从 [2026.11.12-1 发布页](https://github.com/HANSHOJIN/FN-OPENCLAW/releases/tag/v2026.11.12-1) 获取 `OpenClaw-fnOS-2026.11.12-1-x86_64.fpk`。
 2. 在飞牛 **应用中心 → 手动安装** 上传 FPK。内核为 `2026.11.10` 时可直接覆盖安装。
 3. 从飞牛桌面打开 **OpenClaw**。初次下载内核需连接 npm Registry。安装、切换和验收进度可在控制台查看。
 4. 界面就绪后，在 OpenClaw 内连接你自己的模型，即可开始对话。
