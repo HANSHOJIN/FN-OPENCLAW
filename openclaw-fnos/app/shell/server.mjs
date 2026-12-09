@@ -2,6 +2,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import net from 'node:net'
+import os from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { createHash, createHmac, timingSafeEqual, randomBytes } from 'node:crypto'
 import { Core, validVersion } from './core.mjs'
@@ -49,10 +50,23 @@ function isLocalRelay(req, origin) {
 }
 
 function isForwardedLAN(req, origin, desktopPort) {
-  if (origin.protocol !== 'http:' || origin.port !== String(desktopPort) || net.isIP(origin.hostname) !== 4) return false
-  const [a, b] = origin.hostname.split('.').map(Number)
-  if (!(a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168))) return false
+  if (origin.protocol !== 'http:' || origin.port !== String(desktopPort) || !isPrivateIPv4(origin.hostname)) return false
   return req.headers['x-forwarded-proto'] === 'http' && isLoopbackHost(req)
+}
+
+function isPrivateIPv4(host) {
+  if (net.isIP(host) !== 4) return false
+  const [a, b] = host.split('.').map(Number)
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+}
+
+function isLocalRelayLAN(req, origin) {
+  if (!isRelayOrigin(origin) || req.headers['x-forwarded-proto'] !== 'http') return false
+  const host = new URL('http://' + req.headers.host)
+  if (host.port || !isPrivateIPv4(host.hostname)) return false
+  // fnOS may forward its own LAN address as Host while the WebView keeps
+  // its HTTPS relay origin. Only accept an address assigned to this NAS.
+  return Object.values(os.networkInterfaces()).flat().some(entry => entry?.address === host.hostname)
 }
 
 function sameAppReferrer(req, origin) {
@@ -121,6 +135,7 @@ function navigationOrigin(req, desktopPort) {
     if (!['http:', 'https:'].includes(origin.protocol) || origin.origin !== req.headers.origin) return
     if (sameOrigin(req, desktopPort, { allowRelayReferrer: false }) || isForwardedRelay(req, origin) || isForwardedLAN(req, origin, desktopPort)) return origin
     if (isLocalRelay(req, origin) && (!req.headers.referer || sameAppReferrer(req, origin))) return origin
+    if (req.headers['sec-fetch-site'] === 'same-origin' && isLocalRelayLAN(req, origin) && sameAppReferrer(req, origin)) return origin
     const host = new URL('http://' + req.headers.host)
     if (!host.port && isRelayOrigin(origin) && origin.hostname === host.hostname) return origin
   } catch { /* Missing or opaque origins cannot bootstrap a connection. */ }
@@ -152,7 +167,7 @@ function httpOrigin(req, core, desktopPort) {
     const origin = new URL(req.headers.origin)
     // HTTP WebViews can omit Fetch Metadata. A previously authenticated app
     // navigation must have issued this origin-bound cookie before any fallback.
-    return Boolean(navigationOrigin(req, desktopPort)) &&
+    return (Boolean(navigationOrigin(req, desktopPort)) || isLocalRelayLAN(req, origin)) &&
       (!req.headers.referer || sameAppReferrer(req, origin)) && hasOriginProof(req, core)
   } catch { return false }
 }
@@ -178,7 +193,8 @@ function websocketOrigin(req, core, desktopPort) {
   try {
     const origin = new URL(req.headers.origin)
     if (!sameOrigin({ headers: { ...req.headers, 'sec-fetch-site': 'same-origin' } }, desktopPort) &&
-        !isForwardedRelay(req, origin) && !isLocalRelay(req, origin) && !isForwardedLAN(req, origin, desktopPort)) return false
+        !isForwardedRelay(req, origin) && !isLocalRelay(req, origin) && !isLocalRelayLAN(req, origin) &&
+        !isForwardedLAN(req, origin, desktopPort)) return false
   } catch { return false }
   return hasOriginProof(req, core)
 }
@@ -251,12 +267,15 @@ function acceptAction(core, res, action, version, options) {
 
 export function createServer(core, { desktopPort = FNOS_DESKTOP_PORT } = {}) {
   let lastRejection = 0
-  const rejected = req => {
+  const rejected = (req, reason = 'ingress') => {
     if (!isAdmin(req) || Date.now() - lastRejection < 30000) return
     lastRejection = Date.now()
     // Deliberately omit origins, cookies, tokens and user/session identifiers.
     core.log?.('入口来源校验拒绝请求：' + JSON.stringify({
-      transport: ['http', 'https'].includes(req.headers['x-forwarded-proto']) ? req.headers['x-forwarded-proto'] : 'missing/other',
+      reason, transport: ['http', 'https'].includes(req.headers['x-forwarded-proto']) ? req.headers['x-forwarded-proto'] : 'missing/other',
+      relayLANHost: (() => {
+        try { return isLocalRelayLAN(req, new URL(req.headers.origin)) } catch { return false }
+      })(),
       fetchSite: ['same-origin', 'cross-site', 'same-site', 'none'].includes(req.headers['sec-fetch-site']) ? req.headers['sec-fetch-site'] : 'missing',
       originPresent: Boolean(req.headers.origin), referrerPresent: Boolean(req.headers.referer),
       proofPresent: cookies(req).some(([name]) => name === originCookie || /^fn_openclaw_origin_[a-f0-9]{16}$/.test(name)),
@@ -271,7 +290,7 @@ export function createServer(core, { desktopPort = FNOS_DESKTOP_PORT } = {}) {
       // It lets a WebView prove its real Origin even without Referer/Fetch Metadata.
       const origin = navigationOrigin(req, desktopPort)
       if (!isAdmin(req) || !origin || !validNavigationTicket(req, core)) {
-        rejected(req)
+        rejected(req, origin ? 'navigation-ticket' : 'navigation-origin')
         return json(res, 403, { error: '连接凭据校验未通过，请从飞牛关闭并重新打开应用。' })
       }
       const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
@@ -284,6 +303,9 @@ export function createServer(core, { desktopPort = FNOS_DESKTOP_PORT } = {}) {
       return json(res, 403, { error: '请通过飞牛管理员入口访问。' })
     }
     const route = url.pathname.slice(PREFIX.length)
+    if (route === '/api/navigation-proof' && req.method === 'GET') {
+      return json(res, 200, { ticket: navigationTicket(req, core) })
+    }
     if (!route && req.method === 'GET') {
       res.writeHead(308, { location: PREFIX + '/' })
       return res.end()

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
+import os from 'node:os'
 import { createHmac } from 'node:crypto'
 import { test } from 'node:test'
 import { createServer } from '../openclaw-fnos/app/shell/server.mjs'
@@ -100,6 +101,7 @@ test('navigation bootstrap supports LAN and port-stripped relay entrances', asyn
 })
 
 test('FN Connect can switch between remote HTTPS and LAN HTTP transport without changing the browser origin', async t => {
+  t.mock.method(os, 'networkInterfaces', () => ({}))
   const request = await fixture(t)
   const origin = 'https://' + relay + ':39419'
   const lan = { ...admin, host: 'localhost', 'x-forwarded-proto': 'http' }
@@ -120,6 +122,17 @@ test('FN Connect can switch between remote HTTPS and LAN HTTP transport without 
   const fresh = proof.headers['set-cookie'][0].split(';')[0]
   assert.equal((await request(asset, { ...lan, origin, cookie: fresh })).statusCode, 200)
   assert.equal((await request(asset, { ...lan, origin, referer: origin + PREFIX + '/', 'sec-fetch-site': 'same-origin' })).statusCode, 403)
+  // The retained page can request a new ticket after the old one is rejected.
+  const refresh = { ...lan, referer: bootstrap.referer, 'sec-fetch-site': 'same-origin' }
+  const renewed = await request(proofPath, refresh)
+  assert.equal(renewed.statusCode, 200)
+  assert.equal(renewed.headers['cache-control'], 'no-store')
+  const { ticket: renewedTicket } = JSON.parse(renewed.text)
+  assert.notEqual(renewedTicket, navigation)
+  assert.equal((await request(proofPath, { ...bootstrap, 'x-fn-openclaw-navigation': renewedTicket }, 'POST')).statusCode, 200)
+  for (const headers of [{ ...refresh, 'sec-fetch-site': 'cross-site' }, { ...refresh, 'x-trim-isadmin': 'false' }]) {
+    assert.equal((await request(proofPath, headers)).statusCode, 403)
+  }
   for (const changes of [
     { 'x-fn-openclaw-navigation': '' }, { 'sec-fetch-site': 'cross-site' },
     { referer: 'https://unrelated.test/' }, { origin: 'https://unrelated.test' },
@@ -135,6 +148,32 @@ test('FN Connect can switch between remote HTTPS and LAN HTTP transport without 
     { 'sec-fetch-site': 'cross-site' }, { host: '192.168.50.76' },
     { origin: 'https://' + relay + ':39420' }, { origin: 'https://unrelated.test' },
   ]) assert.equal((await request(UI_PATH, { ...ws, ...changes })).statusCode, 403, JSON.stringify(changes))
+})
+
+test('a relay WebView can authenticate over HTTP using the NAS LAN address as Host', async t => {
+  t.mock.method(os, 'networkInterfaces', () => ({ eth0: [{ address: '192.168.50.76' }] }))
+  const request = await fixture(t)
+  const origin = 'https://' + relay + ':42523'
+  const lan = { ...admin, host: '192.168.50.76', 'x-forwarded-proto': 'http', 'sec-fetch-site': 'same-origin', referer: origin + PREFIX + '/' }
+  const proofPath = PREFIX + '/api/navigation-proof'
+  const { ticket } = JSON.parse((await request(proofPath, lan)).text)
+  const bootstrap = { ...lan, origin, 'x-fn-openclaw-navigation': ticket }
+  for (const changes of [
+    { host: '192.168.50.77' }, { referer: '' }, { referer: origin + '/other/' },
+    { 'sec-fetch-site': 'cross-site' }, { 'x-trim-isadmin': 'false' },
+  ]) assert.equal((await request(proofPath, { ...bootstrap, ...changes }, 'POST')).statusCode, 403)
+  assert.equal((await request(asset, { ...lan, origin })).statusCode, 403)
+  const proof = await request(proofPath, bootstrap, 'POST')
+  assert.equal(proof.statusCode, 200)
+  const cookie = proof.headers['set-cookie'][0].split(';')[0]
+  const headers = { ...admin, host: lan.host, 'x-forwarded-proto': 'http', origin, cookie }
+  assert.equal((await request(asset, headers)).statusCode, 200)
+  const ws = { ...headers, connection: 'Upgrade', upgrade: 'websocket' }
+  assert.equal((await request(UI_PATH, ws)).statusCode, 101)
+  for (const changes of [
+    { cookie: '' }, { host: '192.168.50.77' }, { origin: 'https://' + relay + ':42524' },
+    { 'x-trim-userid': '1001' }, { 'sec-fetch-site': 'cross-site' },
+  ]) assert.equal((await request(UI_PATH, { ...ws, ...changes })).statusCode, 403)
 })
 
 test('bootstrap rejects forged, expired, cross-origin or non-admin requests', async t => {

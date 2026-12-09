@@ -6,6 +6,10 @@
 
 [下载安装包](https://github.com/HANSHOJIN/FN-OPENCLAW/releases) · [问题反馈](https://github.com/HANSHOJIN/FN-OPENCLAW/issues) · [OpenClaw 上游](https://github.com/openclaw/openclaw)
 
+## `2026.12.6-1` 测试版
+
+默认内核为 **OpenClaw 2026.12.6**，包含飞牛手机 App 的内网连接修复。当前内核为 **2026.11.12** 时，可等运行中的任务结束后在应用中心覆盖安装。框架会先备份运行状态，再迁移数据库并验收网关和会话库。迁移或验收失败时会恢复旧版本。
+
 ## 当前正式版 `2026.11.12-1`
 
 本版默认使用 **OpenClaw 2026.11.12** 内核。[下载 2026.11.12-1 安装包](https://github.com/HANSHOJIN/FN-OPENCLAW/releases/tag/v2026.11.12-1)

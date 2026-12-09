@@ -28,6 +28,7 @@ let checkingUpstream = false
 let checkedUpstream = false
 let upstreamError = ''
 let navigationReady = false
+let navigationTicket = document.querySelector('meta[name="fn-openclaw-navigation"]')?.content
 const maintenancePhases = {
   'preparing-framework': '准备自动升级',
   checking: '检查升级条件', downloading: '下载安装内核', waiting: '等待活动任务结束',
@@ -196,7 +197,10 @@ async function api(path, options) {
   const timeout = setTimeout(() => controller.abort(), timeoutMs)
   try {
     const response = await fetch('./api/' + path, { cache: 'no-store', signal: controller.signal, ...requestOptions })
-    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || '无法连接应用壳。')
+    if (!response.ok) {
+      const message = (await response.json().catch(() => ({}))).error || '无法连接应用壳。'
+      throw Object.assign(new Error(message), { status: response.status })
+    }
     if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('飞牛登录未通过，请从桌面重新打开应用。')
     return await response.json()
   } finally {
@@ -223,6 +227,10 @@ async function refresh() {
     }
   } catch (error) {
     status = undefined
+    if (error.status === 403) {
+      navigationReady = false
+      navigationTicket = undefined
+    }
     connectionError = error.message
     render()
   }
@@ -331,14 +339,16 @@ byId('cancel-update').addEventListener('click', () => action('cancel-update'))
 async function poll() {
   if (!navigationReady) {
     try {
-      const ticket = document.querySelector('meta[name="fn-openclaw-navigation"]')?.content
-      if (!ticket) throw new Error('连接凭据缺失，请从飞牛关闭并重新打开应用。')
-      await api('navigation-proof', { method: 'POST', headers: { 'X-FN-OpenClaw-Navigation': ticket } })
+      navigationTicket ??= (await api('navigation-proof')).ticket
+      if (!navigationTicket) throw new Error('连接凭据缺失，请从飞牛关闭并重新打开应用。')
+      await api('navigation-proof', { method: 'POST', headers: { 'X-FN-OpenClaw-Navigation': navigationTicket } })
+      navigationTicket = undefined
       navigationReady = true
     } catch (error) {
+      if (error.status === 403) navigationTicket = undefined
       connectionError = error.message
       render()
-      setTimeout(poll, 3000)
+      setTimeout(poll, 5000)
       return
     }
   }
