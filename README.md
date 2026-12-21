@@ -6,6 +6,13 @@
 
 [下载安装包](https://github.com/HANSHOJIN/FN-OPENCLAW/releases) · [问题反馈](https://github.com/HANSHOJIN/FN-OPENCLAW/issues) · [OpenClaw 上游](https://github.com/openclaw/openclaw)
 
+<a href="https://opendeer.net/en/repo/hanshojin/fn-openclaw" target="_blank">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://opendeer.net/badge/hanshojin/fn-openclaw.svg?style=pill&theme=dark" />
+    <img alt="OpenDeer Achievement" src="https://opendeer.net/badge/hanshojin/fn-openclaw.svg?style=pill&theme=light" />
+  </picture>
+</a>
+
 ## 当前正式版 `2026.12.6-1`
 
 默认内核为 **OpenClaw 2026.12.6**，并修复飞牛手机 App 切回 Wi-Fi 时的内网连接问题。[下载 2026.12.6-1 安装包](https://github.com/HANSHOJIN/FN-OPENCLAW/releases/tag/v2026.12.6-1)
