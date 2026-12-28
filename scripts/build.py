@@ -98,7 +98,7 @@ def verify(output):
             core_version = re.search(r"CORE_VERSION = '([^']+)'", defaults).group(1)
             if policy['framework'] != package_version or policy['target'] != core_version:
                 raise ValueError('框架适配目标与安装包或默认内核版本不一致。')
-            if policy.get('from') != ['2026.11.12']:
+            if policy.get('from') != ['2026.12.6']:
                 raise ValueError('尚未验证的内核迁移路径。')
             if policy.get('doctorFix') is not True:
                 raise ValueError('本版内核切换须先通过官方 Doctor 完成数据库迁移。')
